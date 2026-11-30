@@ -601,6 +601,9 @@ nav button.has-new::after{
 .exp-opt small{font-size:11px;font-weight:400;color:var(--sub)}
 .exp-opt.family{background:var(--purple-bg);color:var(--purple)}
 .exp-opt.each{background:#fff;border:1.5px dashed #d6dbe4;color:var(--ink)}
+.exp-opt.merged{background:#fff;border:1.5px dashed #d6dbe4;color:var(--ink)}
+/* 导出弹窗内容变多（时间范围 + 4 个对象选项），矮屏要能滚动 */
+#exportModal .modal{max-height:calc(100vh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch}
 .exp-opt:active{transform:scale(.96)}
 /* 导出时间范围选择 */
 .exp-section-title{font-size:13px;color:var(--sub);text-align:center;margin:14px 0 8px}
@@ -946,6 +949,7 @@ nav button.has-new::after{
     <div class="exp-section-title">② 选择导出对象</div>
     <button class="exp-opt" onclick="runExport('single')">👤 单人报告<br><small>只导出当前宝宝「<span id="expCurName"></span>」</small></button>
     <button class="exp-opt each" id="expEachBtn" onclick="runExport('each')">🧒 每人各一张<br><small>每位宝宝单独一张，一次导完（文件名带名字）</small></button>
+    <button class="exp-opt merged" id="expMergedBtn" onclick="runExport('merged')">🧩 合并成一张<br><small>每位宝宝各一段，上下拼成一张长图（发群方便）</small></button>
     <button class="exp-opt family" id="expFamilyBtn" onclick="runExport('family')">👨‍👩‍👧‍👦 多人报告<br><small>全家积分榜 + 每位宝宝各自的记录明细</small></button>
     <div class="modal-btns"><button class="cancel" onclick="cancelExport()">取消</button></div>
   </div>
@@ -2366,7 +2370,7 @@ $('#gistId').addEventListener('change',   ()=>{ saveGistCfg(Object.assign({}, gi
 /* 发版流程：改下面 APP_VERSION + android/app/build.gradle 的 versionName → 打 tag vX.Y.Z
    → 在 GitHub 建 Release 并上传 APK，App 内即可检测到。 */
 const UPDATE_REPO   = 'Mackxin/kids-points';
-const APP_VERSION   = '1.2.8';          // 网页版兜底版本号；App 内优先读原生 versionName
+const APP_VERSION   = '1.2.9';          // 网页版兜底版本号；App 内优先读原生 versionName
 const UPDATE_CHECK_KEY = 'kids-points-update-check';   // {at, latest, phase}
 const UPDATE_AUTO_MS   = 6 * 3600 * 1000;              // 自动检查节流：6 小时
 
@@ -2934,6 +2938,23 @@ async function exportPDF(){
     _exporting = false;
   }
 }
+/* ---------- 每位宝宝各渲染一张报告画布（供「每人各一张」和「合并成一张」共用） ---------- */
+async function renderKidsCanvases(df){
+  const kids = db.children.slice();
+  const list = [];
+  for(let i=0;i<kids.length;i++){
+    const k = kids[i];
+    toast(`正在生成 ${k.name}（${i+1}/${kids.length}）…`);
+    buildReport({mode:'single', df, child:k});     // 🔴 指定宝宝，不依赖当前选中的是谁
+    list.push({ kid:k, canvas: await html2canvas($('#report'), {scale:2, backgroundColor:'#ffffff'}) });
+    await new Promise(r=>setTimeout(r, 60));
+  }
+  return list;
+}
+// 多份报告的合并文件名：两个宝宝用「甲+乙」，三个以上用「甲等N人」
+function mergedTag(kids){
+  return kids.length === 2 ? kids.map(k=>k.name).join('+') : `${kids[0].name}等${kids.length}人`;
+}
 /* ---------- 每人各一张：一次给每位宝宝各生成一份报告文件 ---------- */
 async function exportEach(kind){
   if(_exporting) return toast('正在导出，稍等一下…');
@@ -2946,22 +2967,60 @@ async function exportEach(kind){
     const dayTag = df.d ? '' : '-' + dayKey(Date.now());
     toast('正在准备导出组件…');
     try{ await ensureExportLibs(); }catch(e){ return toast('导出组件加载失败，请检查网络'); }
-    const kids = db.children.slice();
-    let ok = 0;
-    for(let i=0;i<kids.length;i++){
-      const k = kids[i];
-      toast(`正在生成 ${k.name}（${i+1}/${kids.length}）…`);
-      buildReport({mode:'single', df, child:k});     // 🔴 指定宝宝，不依赖当前选中的是谁
-      const canvas = await html2canvas($('#report'), {scale:2, backgroundColor:'#ffffff'});
-      const fname = `积分报告-${safeFileName(k.name)}-${scopeText}${dayTag}.${kind==='pdf'?'pdf':'png'}`;
+    const list = await renderKidsCanvases(df);
+    const kids = list.map(x=>x.kid);
+    for(const {kid, canvas} of list){
+      const fname = `积分报告-${safeFileName(kid.name)}-${scopeText}${dayTag}.${kind==='pdf'?'pdf':'png'}`;
       if(kind === 'pdf') saveFile(fname, canvasToPdf(canvas).output('blob'), {silent:true});
       else saveFile(fname, canvas.toDataURL('image/png'), {silent:true});
-      ok++;
       await new Promise(r=>setTimeout(r, 160));      // 连续保存之间留点间隔，别把系统/浏览器打懵
     }
     toast(window.AndroidBridge
-      ? `✅ 已保存 ${ok} 份到「下载」：${kids.map(k=>k.name).join('、')}`
-      : `✅ 已导出 ${ok} 份：${kids.map(k=>k.name).join('、')}（浏览器若提示允许多个下载请选允许）`);
+      ? `✅ 已保存 ${kids.length} 份到「下载」：${kids.map(k=>k.name).join('、')}`
+      : `✅ 已导出 ${kids.length} 份：${kids.map(k=>k.name).join('、')}（浏览器若提示允许多个下载请选允许）`);
+  }catch(e){
+    toast('生成失败，请重试');
+  }finally{
+    reportMode = 'auto';
+    reportDateFilter = {y:null, m:null, d:null};
+    _exporting = false;
+  }
+}
+/* ---------- 合并成一张：每位宝宝各一份报告，上下拼成一张长图 ---------- */
+async function exportMerged(kind){
+  if(_exporting) return toast('正在导出，稍等一下…');
+  if(db.children.length <= 1) return toast('只有一位宝宝，用「单人报告」就行');
+  _exporting = true;
+  try{
+    const df = Object.assign({}, reportDateFilter);
+    const scopeText = safeFileName(reportScopeText(df));
+    const dayTag = df.d ? '' : '-' + dayKey(Date.now());
+    toast('正在准备导出组件…');
+    try{ await ensureExportLibs(); }catch(e){ return toast('导出组件加载失败，请检查网络'); }
+    const list = await renderKidsCanvases(df);
+    toast('正在拼接成一张图…');
+    // 上下拼接：宽度取最宽那张，窄的居中；两份之间留白 + 一条浅色分隔线
+    const GAP = 40, LINE = 2;
+    const W = Math.max(...list.map(x=>x.canvas.width));
+    const H = list.reduce((s,x)=>s+x.canvas.height, 0) + (list.length-1) * (GAP + LINE);
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const g = out.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0,0,W,H);
+    let y = 0;
+    list.forEach((x,i)=>{
+      g.drawImage(x.canvas, Math.round((W - x.canvas.width)/2), y);
+      y += x.canvas.height;
+      if(i < list.length-1){
+        g.fillStyle = '#e9edf4';
+        g.fillRect(0, y + GAP/2, W, LINE);
+        y += GAP + LINE;
+      }
+    });
+    const kids = list.map(x=>x.kid);
+    const fname = `积分报告-${safeFileName(mergedTag(kids))}-${scopeText}${dayTag}.${kind==='pdf'?'pdf':'png'}`;
+    if(kind === 'pdf') saveFile(fname, canvasToPdf(out).output('blob'));
+    else saveFile(fname, out.toDataURL('image/png'));
   }catch(e){
     toast('生成失败，请重试');
   }finally{
@@ -2983,10 +3042,11 @@ function askExport(type){
   document.querySelectorAll('.date-opt').forEach(b=>b.classList.toggle('on', b.dataset.d==='all'));
   document.querySelectorAll('.day-quick').forEach(b=>b.classList.remove('on'));
   $('#expDatePickers').innerHTML = '';
-  // 只有一个宝宝时隐藏"多人报告"和"每人各一张"
+  // 只有一个宝宝时隐藏"多人报告"、"每人各一张"、"合并成一张"
   const multiKid = db.children.length > 1;
   $('#expFamilyBtn').style.display = multiKid ? '' : 'none';
   $('#expEachBtn').style.display   = multiKid ? '' : 'none';
+  $('#expMergedBtn').style.display = multiKid ? '' : 'none';
   $('#exportModal').classList.add('show');
 }
 function closeExportModal(){ $('#exportModal').classList.remove('show'); }
@@ -2996,6 +3056,7 @@ function runExport(mode){
   closeExportModal();
   pendingExport = null;
   if(mode === 'each'){ exportEach(type === 'pdf' ? 'pdf' : 'image'); return; }
+  if(mode === 'merged'){ exportMerged(type === 'pdf' ? 'pdf' : 'image'); return; }
   reportMode = mode;
   if(type === 'image') exportImage();
   else if(type === 'pdf') exportPDF();
