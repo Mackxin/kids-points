@@ -2370,7 +2370,7 @@ $('#gistId').addEventListener('change',   ()=>{ saveGistCfg(Object.assign({}, gi
 /* 发版流程：改下面 APP_VERSION + android/app/build.gradle 的 versionName → 打 tag vX.Y.Z
    → 在 GitHub 建 Release 并上传 APK，App 内即可检测到。 */
 const UPDATE_REPO   = 'Mackxin/kids-points';
-const APP_VERSION   = '1.2.9';          // 网页版兜底版本号；App 内优先读原生 versionName
+const APP_VERSION   = '1.3.0';          // 网页版兜底版本号；App 内优先读原生 versionName
 const UPDATE_CHECK_KEY = 'kids-points-update-check';   // {at, latest, phase}
 const UPDATE_AUTO_MS   = 6 * 3600 * 1000;              // 自动检查节流：6 小时
 
@@ -2638,7 +2638,6 @@ function buildReport(opts){
 
   // —— 当前宝宝明细 ——
   const total = kid.records.reduce((s,r)=>s+r.pts,0);
-  const sortedEx = [...db.exchange].sort((a,b)=>a.pts-b.pts);
   const scopeText = reportScopeText(df);
   const recs = getReportRecords(df, kid);   // 已按时间范围筛选 + 按时间倒序，最多30笔
   const rows = recs.map(({r,child})=>`
@@ -2665,15 +2664,6 @@ function buildReport(opts){
       }</div>`;
     }
   }
-  const exRows = sortedEx.map(e=>{
-    const ok = total>=e.pts;
-    return `<tr>
-      <td>${escHtml(e.name)}</td>
-      <td>${Number(e.pts)||0} 分</td>
-      <td style="color:${ok?'#2fb380':'#c3c9d4'};font-weight:700">${ok?'✅ 可兑换':`还差 ${e.pts-total} 分`}</td>
-    </tr>`;
-  }).join('');
-
   const titleText = multi ? '👨‍👩‍👧‍👦 全家积分报告' : `⭐ ${kid.name?escHtml(kid.name)+'的':''}积分报告`;
   // 单宝宝显示余额卡；多宝宝在家庭榜里已展示，这里仍给目标宝宝一份明细
   const balanceHTML = multi ? `
@@ -2722,11 +2712,6 @@ function buildReport(opts){
     </div>
     ${balanceHTML}
     ${familyHTML}
-    <div class="sec">🎁 兑换目标进度（${escHtml(kid.name)}）</div>
-    <table>
-      <tr><th>兑换项目</th><th>所需积分</th><th>状态</th></tr>
-      ${exRows || '<tr><td colspan=3>暂无兑换项目</td></tr>'}
-    </table>
     ${detailHTML}
     <div class="rp-quote">💌 ${quote}</div>`;
 }
